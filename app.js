@@ -42,7 +42,7 @@ function fyStart(d){var a=ymd(d);return a[1]>=3?a[0]:a[0]-1}
 /* ---------- state ---------- */
 var DATA=null,ROWS=[],INV=[],CT=[],ST=[],MIN_DAY=0;
 var F={per:"mtd",proj:"",cm:"",sm:"",src:"",cp:""};
-var tab="cmd",focus=null,ui={trend:"book",chan:"split",why:"lost",fdim:"proj",strend:"book",ssrc:"src"};
+var tab="cmd",focus=null,ui={trend:"book",chan:"split",why:"lost",fdim:"proj",strend:"book",ssrc:"src",ccm:"mtd"}; // ccm = month shown on the Command Centre
 var lastLoad=0,loadErr="";
 
 /* ---------- period ---------- */
@@ -262,7 +262,9 @@ function projList(){var c={};ROWS.forEach(function(r){if(r.proj&&r.vday>=today()
 // everyone active in the last 400 days or in the picked period (visits, bookings or cancellations), plus the picked person
 function personList(key,T){var c={},t=Math.min(today()-400,tab==="cmd"?today():period(F.per).from);if(F[key])c[F[key]]=1;ROWS.forEach(function(r){if(r[key]&&(r.vday>=t||r.bday>=t||r.cday>=t))c[r[key]]=(c[r[key]]||0)+1});T.forEach(function(x){c[x.m]=(c[x.m]||0)+1e6});return Object.keys(c).sort()}
 function renderFilters(){
-  setOpts($("fPer"),[["today","Today"],["mtd","This month"],["lm","Last month"],["l30","Last 30 days"],["qtd","This quarter"],["fy","This FY to date"],["lfy","Last FY"],["l12","Last 12 months"],["all","All time"]].concat(recentMonths(18)),F.per);
+  // the Command Centre is built month by month (targets, pace), so it offers months only, kept apart from the Management period
+  if(tab==="cmd")setOpts($("fPer"),[["mtd","This month"],["lm","Last month"]].concat(recentMonths(12)),ui.ccm);
+  else setOpts($("fPer"),[["today","Today"],["mtd","This month"],["lm","Last month"],["l30","Last 30 days"],["qtd","This quarter"],["fy","This FY to date"],["lfy","Last FY"],["l12","Last 12 months"],["all","All time"]].concat(recentMonths(18)),F.per);
   var pj=projList().map(function(p){return[p,lab(p)]});
   if(ALLOW){var AL=alw();if(AL)pj=pj.filter(function(o){return AL.has(o[0])})}
   if(tab==="site")pj=pj.filter(function(o){return o[0]!=="All"});
@@ -277,7 +279,7 @@ function renderFilters(){
   setOpts($("fSm"),[["","All"]].concat(personList("sm",ST).map(function(x){return[x,x]})),F.sm);
   setOpts($("fSrc"),[["","All"],["Direct","Direct"],["Indirect","Indirect (Channel Partner)"]].concat(uniq("src").filter(function(s){return!isCP(s)&&s!=="Direct"}).map(function(s){return[s,s]})),F.src);
   var P=period(F.per),ch=[];
-  ch.push(tab==="cmd"?'<span class="chip" title="The Command Centre always looks at the latest days; the Period filter does not apply">Live · '+dl(today())+'</span>':'<span class="chip" title="Period">'+esc(P.label)+'</span>');
+  ch.push(tab==="cmd"?(ui.ccm==="mtd"?'<span class="chip" title="This month, live">Live · '+dl(today())+'</span>':'<span class="chip" title="Month">'+esc(m2Month(ui.ccm).full)+'</span>'):'<span class="chip" title="Period">'+esc(P.label)+'</span>');
   [["proj","Project"],["cm","Closing"],["sm","Sourcing"],["src","Source"],["cp","CP firm"]].forEach(function(k){if(F[k[0]])ch.push('<button class="chip" data-x="'+k[0]+'" title="Remove filter">'+k[1]+': <b>'+esc(lab(F[k[0]]))+'</b> '+ic("x")+'</button>')});
   if(tab==="site"&&!F.proj)ch.splice(1,0,'<span class="chip"><b>'+esc(sLab())+'</b></span>');
   $("chips").innerHTML=ch.join("");
@@ -1091,7 +1093,11 @@ var MNF=["January","February","March","April","May","June","July","August","Sept
 function cap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
 function pn(s){return String(s).toLowerCase().replace(/(^|[\s.\-'])([a-z])/g,function(m,a,b){return a+b.toUpperCase()})}
 // month context: only completed days count (data up to yesterday), so half-entered "today" never skews pace
-function m2Month(){var T=today(),ym=ymOf(T),ms=monStart(ym),me=monEnd(ym),days=me-ms+1,d=T-ms;return{T:T-1,today:T,ym:ym,ms:ms,me:me,days:days,d:d,pace:d/days,name:MNF[ym%100-1],sh:MN[ym%100-1]}}
+// key: "mtd" (default, this month so far), "lm" or "m202610" (a finished month: every day counts, nothing left to forecast)
+function m2Month(key){var T=today(),cur=ymOf(T),ym=key==="lm"?ymAdd(cur,-1):/^m\d{6}$/.test(key||"")?+key.slice(1):cur;if(ym>cur)ym=cur;
+  var ms=monStart(ym),me=monEnd(ym),days=me-ms+1,past=ym<cur,d=past?days:T-ms;
+  return{T:past?me:T-1,today:T,ym:ym,ms:ms,me:me,days:days,d:d,pace:d/days,name:MNF[ym%100-1],sh:MN[ym%100-1],past:past,key:past?(ym===ymAdd(cur,-1)?"lm":"m"+ym):"mtd",full:MNF[ym%100-1]+" "+Math.floor(ym/100),
+    tm:past?"in "+MNF[ym%100-1]:"this month"}}
 // usual month shape: share of a month's bookings / walk-ins normally in by a given point of the month, from the last 3 complete months
 function m2Curve(M,FF){
   var mons=[1,2,3].map(function(k){var ym=ymAdd(M.ym,-k),s=monStart(ym),e=monEnd(ym),L=e-s+1,b=[],w=[];for(var i=0;i<=L;i++){b[i]=0;w[i]=0}return{s:s,e:e,L:L,b:b,w:w,tb:0,tw:0}});
@@ -1147,30 +1153,30 @@ function m2Drill(M,x,co){var s=x.s,tg=x.tg,lb=m2LastBk(x.p,M.T),cl=function(k){r
   var src=function(R,sheet){return R.length?sheet+", "+M.sh+" "+String(Math.floor(M.ym/100))+" · "+R.length+" row"+(R.length>1?"s":"")+" ("+m2Uniq(R.map(function(r){return pn(r.m)})).join(", ")+")":"no target row for "+x.p};
   return'<div class="m2dk">'+m2Box("Net bookings vs target",s.net,tg.b,x.bs.e,cl(x.bs.k))+(M.nt?'<div class="m2box"><div class="m2bl">Fresh walk-ins vs target</div><div class="m2bv">Not tagged <small>'+fmt(s.fresh)+' tagged'+(tg.w?' · target '+fmt(tg.w):"")+'</small></div></div>':m2Box("Fresh walk-ins vs target",s.fresh,tg.w,x.ws.e,cl(x.ws.k)))+'</div>'+
     '<ul class="m2facts"><li><span>Last booking</span><b>'+(lb?dl(lb)+(ymd(lb)[0]!==ymd(M.T)[0]?" "+ymd(lb)[0]:"")+" ("+(M.today-lb)+" days ago)":"none on record")+'</b></li>'+
-    (HAS_BK?'<li><span>Sales value this month</span><b>'+(s.gross?fcr(s.sv)+(s.rpsf?" · ₹"+fmt(Math.round(s.rpsf))+" per sq ft":"")+" · "+sqf(s.sqft)+" sold"+(s.tatM!=null?" · booked "+Math.round(s.tatM)+" days after first visit (median)":""):"no bookings yet")+'</b></li>':"")+
-    '<li><span>Conversion this month</span><b>'+(M.nt?"not judged: "+Math.round(M.nt)+"% of walk-ins have no project":s.conv==null?"no fresh walk-ins this month":fp(s.conv)+(F.proj||co==null?"":" vs company "+fp(co)))+'</b></li>'+
+    (HAS_BK?'<li><span>Sales value '+M.tm+'</span><b>'+(s.gross?fcr(s.sv)+(s.rpsf?" · ₹"+fmt(Math.round(s.rpsf))+" per sq ft":"")+" · "+sqf(s.sqft)+" sold"+(s.tatM!=null?" · booked "+Math.round(s.tatM)+" days after first visit (median)":""):"no bookings yet")+'</b></li>':"")+
+    '<li><span>Conversion '+M.tm+'</span><b>'+(M.nt?"not judged: "+Math.round(M.nt)+"% of walk-ins have no project":s.conv==null?"no fresh walk-ins "+M.tm:fp(s.conv)+(F.proj||co==null?"":" vs company "+fp(co)))+'</b></li>'+
     '<li><span>Top reason walk-ins didn’t book (column AP)</span><b>'+esc(m2Lost(x.p,M))+'</b></li>'+
     '<li><span>Booking target from</span><b>'+esc(src(tg.bR,"Closing Targets"))+'</b></li>'+
     '<li><span>Walk-in target from</span><b>'+esc(src(tg.wR,"Sourcing Targets"))+'</b></li></ul>'+
     '<p class="m2how">Expected by now = target × the share you usually have after '+M.d+' of '+M.days+' days: '+Math.round(M.cB*100)+'% of bookings'+(M.patB?"":" (straight line, too little history)")+' and '+Math.round(M.cW*100)+'% of walk-ins'+(M.patW?"":" (straight line)")+', from the last 3 months. Counts run to the end of '+dl(M.T)+'. Net bookings = '+(HAS_BK?"bookings in Booking details (column AN) minus “Cancelled at Booking” (column V)":"bookings (Booking Date, column AT) minus cancellations (column AV)")+'.</p>'+
-    '<button class="reset m2go" data-cmdopen="net" data-p="'+esc(x.p)+'" data-per="mtd">Open '+esc(x.p)+' in Management →</button>';
+    '<button class="reset m2go" data-cmdopen="net" data-p="'+esc(x.p)+'" data-per="'+M.key+'">Open '+esc(x.p)+' in Management →</button>';
 }
 function m2Attention(M,PR,flags){var items=[];
   PR.list.forEach(function(x){if(F.proj&&!pHas(F.proj,x.p))return;var s=x.s,tg=x.tg,o=m2Owners(M,x.p);
-    if(x.st[0]==="Stalled")items.push({lvl:2,score:100+s.fresh,title:x.p+" hasn’t had a booking this month, despite "+s.fresh+" walk-ins.",own:o,x:x});
-    else if(tg.b&&(x.bs.k==="behind"||x.bs.k==="slight")){var g=Math.round(tg.b*M.cB-s.net);if(g>=1)items.push({lvl:x.bs.k==="behind"?2:1,score:(x.bs.k==="behind"?50:12)+g*10,title:x.p+" is "+g+" booking"+(g>1?"s":"")+" short of where it would usually be by now.",own:{cm:o.cm,sm:[]},x:x})}
-    if(tg.w&&x.ws.k==="behind")items.push({lvl:1,score:20+(1-s.fresh/Math.max(.01,tg.w*M.cW))*10,title:x.p+" walk-ins are at "+Math.round(s.fresh/tg.w*100)+"% of target; by now you’d usually have "+Math.round(M.cW*100)+"%.",own:{cm:[],sm:o.sm},x:x});
+    if(x.st[0]==="Stalled")items.push({lvl:2,score:100+s.fresh,title:x.p+(M.past?" had no booking "+M.tm+", despite ":" hasn’t had a booking this month, despite ")+s.fresh+" walk-ins.",own:o,x:x});
+    else if(tg.b&&(x.bs.k==="behind"||x.bs.k==="slight")){var g=Math.round(tg.b*M.cB-s.net);if(g>=1)items.push({lvl:x.bs.k==="behind"?2:1,score:(x.bs.k==="behind"?50:12)+g*10,title:x.p+(M.past?" ended "+g+" booking"+(g>1?"s":"")+" short of target.":" is "+g+" booking"+(g>1?"s":"")+" short of where it would usually be by now."),own:{cm:o.cm,sm:[]},x:x})}
+    if(tg.w&&x.ws.k==="behind")items.push({lvl:1,score:20+(1-s.fresh/Math.max(.01,tg.w*M.cW))*10,title:x.p+(M.past?" walk-ins ended at "+Math.round(s.fresh/tg.w*100)+"% of target.":" walk-ins are at "+Math.round(s.fresh/tg.w*100)+"% of target; by now you’d usually have "+Math.round(M.cW*100)+"%."),own:{cm:[],sm:o.sm},x:x});
   });
   // activity problems that need no target: more cancellations than bookings, walk-ins dried up
   PR.list.forEach(function(x){if(F.proj&&!pHas(F.proj,x.p))return;var s=x.s,o=m2Owners(M,x.p);
-    if(s.net<0)items.push({lvl:2,score:70,title:x.p+" has more cancellations than bookings this month ("+s.cx+" cancelled, "+s.gross+" booked).",own:{cm:o.cm,sm:[]},x:x});
-    if(!M.nt&&s.fresh===0&&M.d>=7&&(x.tg.w||m2Recent(x.p,M)))items.push({lvl:1,score:25,title:x.p+" hasn’t had a fresh walk-in this month.",own:{cm:[],sm:o.sm},x:x});
+    if(s.net<0)items.push({lvl:2,score:70,title:x.p+" has more cancellations than bookings "+M.tm+" ("+s.cx+" cancelled, "+s.gross+" booked).",own:{cm:o.cm,sm:[]},x:x});
+    if(!M.nt&&s.fresh===0&&M.d>=7&&(x.tg.w||m2Recent(x.p,M)))items.push({lvl:1,score:25,title:x.p+(M.past?" had no fresh walk-in "+M.tm+".":" hasn’t had a fresh walk-in this month."),own:{cm:[],sm:o.sm},x:x});
   });
   // pace can't be judged without a target
   if(pOne(F.proj)){var me=PR.list.filter(function(x){return x.p===F.proj})[0];
     if(!me||(!me.tg.b&&!me.tg.w))items.push({lvl:1,score:5,title:"No "+M.name+" target is set for "+F.proj+", so its pace can’t be judged.",note:"Add “"+F.proj+"” in column C (Project Name) of Closing Targets for the booking target and Sourcing Targets for the walk-in target, for "+M.name+" "+Math.floor(M.ym/100)+"."})}
   else{var noT=PR.list.filter(function(x){return(!F.proj||pHas(F.proj,x.p))&&!x.tg.b&&!x.tg.w&&(x.s.fresh||x.s.gross||x.s.cx)});
-    if(noT.length)items.push({lvl:1,score:5,title:noT.length+" project"+(noT.length>1?"s":"")+" with activity this month "+(noT.length>1?"have":"has")+" no target, so "+(noT.length>1?"their":"its")+" pace can’t be judged.",
+    if(noT.length)items.push({lvl:1,score:5,title:noT.length+" project"+(noT.length>1?"s":"")+" with activity "+M.tm+" "+(noT.length>1?"have":"has")+" no target, so "+(noT.length>1?"their":"its")+" pace can’t be judged.",
       note:"No target: "+noT.map(function(x){return x.p}).join(", ")+"."+(PR.unt.n?" "+PR.unt.n+" target row"+(PR.unt.n>1?"s":"")+" for "+M.name+" still say “All” in column C. Put the project name there and these projects get their targets.":" Add rows for them in Closing Targets and Sourcing Targets.")})}
   flags.forEach(function(f){if(f.t!=="cx"&&f.t!=="cp")return;var t=f.title;
     if(f.t==="cp")t=t.replace(/^(\d+) CP firms? gone quiet: (.*)$/,function(_,n,g){return n+" channel partner"+(n==="1"?"":"s")+" stopped sending walk-ins ("+g+")."});
@@ -1206,42 +1212,42 @@ function m2Chart(M,tgt){
     '<span class="m2dot" style="left:'+px(M.d)+';top:'+py(now)+'"></span><span class="m2lab now" style="left:'+px(M.d)+';top:'+py(now)+'">To '+dl(M.T)+': '+now+'</span>'+
     (M.d<M.days?'<span class="m2lab fc" style="left:100%;top:'+py(fc)+'">→ '+Math.round(fc)+'</span>':"");
   var xs=[[0,"1 "+M.sh,"s"],[10,"10",""],[20,"20",""],[M.days,M.days+" "+M.sh,"e"]].map(function(t){return'<span class="'+t[2]+'" style="left:'+px(t[0])+'">'+t[1]+'</span>'}).join("");
-  return'<div class="m2plot"><svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img" aria-label="Net bookings added up day by day this month: '+now+' so far'+(tgt?", target "+tgt:"")+'">'+g+'</svg>'+lab+'</div><div class="m2x">'+xs+'</div>';
+  return'<div class="m2plot"><svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img" aria-label="Net bookings added up day by day '+M.tm+': '+now+(M.past?"":" so far")+(tgt?", target "+tgt:"")+'">'+g+'</svg>'+lab+'</div><div class="m2x">'+xs+'</div>';
 }
 function cmdHtml(){
-  var M=m2Month();m2Pace(M);M.nt=m2Untag(M);var D=cmdData(),fl=cmdFlags(D),dc=dataChecks();
+  var M=m2Month(ui.ccm);m2Pace(M);M.nt=m2Untag(M);var D=cmdData(),fl=M.past?[]:cmdFlags(D),dc=dataChecks(); // the live checks (last 7/30 days) only belong to this month
   var S=stats(F,{from:M.ms,to:M.T}).tot,TG=m2Targets(M),PR=m2Proj(M);
-  var lmY=ymAdd(M.ym,-1),L=stats(F,{from:monStart(lmY),to:Math.min(monStart(lmY)+M.d-1,monEnd(lmY))}).tot;
+  var lmY=ymAdd(M.ym,-1),L=stats(F,{from:monStart(lmY),to:M.past?monEnd(lmY):Math.min(monStart(lmY)+M.d-1,monEnd(lmY))}).tot;
   var bs=m2St(S.net,TG.b,M.pB),pnt=M.nt&&F.proj&&isProj(F.proj),ws=pnt?{k:"none"}:m2St(S.fresh,TG.w,M.pW),gb=bs.e!=null?Math.round(bs.e-S.net):0,gw=ws.e!=null?Math.round(ws.e-S.fresh):0;
   var bOK=bs.k==="ok"||bs.k==="met",wOK=ws.k==="ok"||ws.k==="met",fcB=M.fc(S.net,M.pB),fcW=M.fc(S.fresh,M.pW);
   var who=F.proj?esc(pName(F.proj)):"we";
   // ① the headline sentence
-  var bT=bs.k==="met"?"bookings have <em>hit the target</em>":bOK?"bookings are on pace":"bookings are <em>"+Math.max(1,gb)+" behind pace</em>";
-  var wT=ws.k==="met"?"walk-ins have hit the target":wOK?"walk-ins are on pace":"walk-ins are <em>"+Math.max(1,gw)+" behind pace</em>";
+  var bT=bs.k==="met"?"bookings have <em>hit the target</em>":bOK?"bookings are on pace":M.past?"bookings ended <em>"+Math.max(1,gb)+" short of target</em>":"bookings are <em>"+Math.max(1,gb)+" behind pace</em>";
+  var wT=ws.k==="met"?"walk-ins have hit the target":wOK?"walk-ins are on pace":M.past?"walk-ins ended <em>"+Math.max(1,gw)+" short of target</em>":"walk-ins are <em>"+Math.max(1,gw)+" behind pace</em>";
   var head,mood;
-  if(bs.k==="none"&&ws.k==="none"){head=fmt(S.net)+" net booking"+(S.net===1?"":"s")+" and "+fmt(S.fresh)+" fresh walk-ins so far this month.";mood="none"}
-  else if(bs.k==="met"){head="Booking target achieved: <em>"+S.net+" of "+TG.b+"</em>, with "+(M.days-M.d)+" days still to go.";mood="good"}
+  if(bs.k==="none"&&ws.k==="none"){head=fmt(S.net)+" net booking"+(S.net===1?"":"s")+" and "+fmt(S.fresh)+" fresh walk-ins "+(M.past?M.tm:"so far this month")+".";mood="none"}
+  else if(bs.k==="met"){head="Booking target achieved: <em>"+S.net+" of "+TG.b+"</em>"+(M.past?" "+M.tm+".":", with "+(M.days-M.d)+" days still to go.");mood="good"}
   else if(bs.k==="none"){head=cap(wT)+".";mood=wOK?"good":"warn"}
   else if(ws.k==="none"){head=cap(bT)+".";mood=bOK?"good":bs.k==="slight"?"warn":"bad"}
-  else if(bOK&&wOK){head="Bookings and walk-ins are both on pace"+(ws.k==="met"?", and walk-ins have already hit the target":"")+".";mood="good"}
-  else if(wOK){head=(ws.k==="met"?"Walk-ins have already hit the target":"Walk-ins are on pace")+", but "+bT+".";mood=bs.k==="slight"?"warn":"bad"}
-  else if(bOK){head=(bs.k==="met"?"Bookings have already hit the target":"Bookings are on pace")+", but "+wT+".";mood="warn"}
+  else if(bOK&&wOK){head=M.past?"Bookings and walk-ins both hit the target.":"Bookings and walk-ins are both on pace"+(ws.k==="met"?", and walk-ins have already hit the target":"")+".";mood="good"}
+  else if(wOK){head=(ws.k==="met"?"Walk-ins "+(M.past?"":"have already ")+"hit the target":"Walk-ins are on pace")+", but "+bT+".";mood=bs.k==="slight"?"warn":"bad"}
+  else if(bOK){head=(bs.k==="met"?"Bookings "+(M.past?"":"have already ")+"hit the target":"Bookings are on pace")+", but "+wT+".";mood="warn"}
   else{head=cap(bT)+", and "+wT+".";mood=bs.k==="slight"?"warn":"bad"}
   var gapP=PR.list.filter(function(x){return x.gb>=1}).slice(0,2).map(function(x){return"<b>"+esc(x.p)+"</b>"});
-  var sub=TG.b?"At this pace "+who+" close"+(pOne(F.proj)?"s ":" ")+M.name+" at <b>"+fcB+" of "+TG.b+"</b> bookings."+(!bOK&&!F.proj&&gapP.length?" "+gapP.join(" and ")+(gapP.length>1?" explain":" explains")+" most of the gap.":""):"No booking target is set for "+(F.proj?esc(pName(F.proj))+" in ":"")+M.name+" yet"+(F.proj?" (Closing Targets, column C).":".");
+  var sub=TG.b?(M.past?cap(who)+" closed "+M.name+" at <b>"+fmt(S.net)+" of "+TG.b+"</b> bookings.":"At this pace "+who+" close"+(pOne(F.proj)?"s ":" ")+M.name+" at <b>"+fcB+" of "+TG.b+"</b> bookings.")+(!bOK&&!F.proj&&gapP.length?" "+gapP.join(" and ")+(gapP.length>1?" explain":" explains")+" most of the gap.":""):"No booking target is set for "+(F.proj?esc(pName(F.proj))+" in ":"")+M.name+" yet"+(F.proj?" (Closing Targets, column C).":".");
   var ctx=[F.proj?pName(F.proj):"",F.cm,F.sm,F.src?(F.src==="Indirect"?"Indirect (CP)":F.src):""].filter(Boolean).map(esc).join(" · ");
   // KPI cards
-  function chip(st,g){if(!M.d&&st.k!=="none"&&st.k!=="met")return'<span class="m2chip none">Month just started</span>';return st.k==="met"?'<span class="m2chip ok">Target met</span>':st.k==="ok"?'<span class="m2chip ok">On pace</span>':st.k==="slight"?'<span class="m2chip warn">Slightly behind</span>':st.k==="behind"?'<span class="m2chip bad">'+Math.max(1,g)+' behind pace</span>':'<span class="m2chip none">No target set</span>'}
+  function chip(st,g){if(M.past&&(st.k==="behind"||st.k==="slight"))return'<span class="m2chip '+(st.k==="slight"?"warn":"bad")+'">'+Math.max(1,g)+' short of target</span>';if(!M.d&&st.k!=="none"&&st.k!=="met")return'<span class="m2chip none">Month just started</span>';return st.k==="met"?'<span class="m2chip ok">Target met</span>':st.k==="ok"?'<span class="m2chip ok">On pace</span>':st.k==="slight"?'<span class="m2chip warn">Slightly behind</span>':st.k==="behind"?'<span class="m2chip bad">'+Math.max(1,g)+' behind pace</span>':'<span class="m2chip none">No target set</span>'}
   // compare with the same days of last month, and say which days
-  var lmDays=Math.min(M.d,monEnd(lmY)-monStart(lmY)+1),lmLab=lmDays<1?"":lmDays===1?"1 "+MN[lmY%100-1]:"1–"+lmDays+" "+MN[lmY%100-1];
+  var lmDays=M.past?monEnd(lmY)-monStart(lmY)+1:Math.min(M.d,monEnd(lmY)-monStart(lmY)+1),lmLab=lmDays<1?"":lmDays===1?"1 "+MN[lmY%100-1]:"1–"+lmDays+" "+MN[lmY%100-1];
   function vs(a,b,pts,fn){var d=a-b;if(a==null||b==null||!lmLab)return"";return'<span class="m2nw '+(d>=0?"up":"dn")+'" title="Compared with the same days of last month">'+(d>=0?"▲":"▼")+(fn?fn(Math.abs(d)):pts?Math.abs(d).toFixed(1)+" pts":fmt(Math.abs(d)))+' vs '+lmLab+'</span>'}
   function kpi(lab2,a,t,st,g,fc,vsTxt,p){var w=t?Math.min(100,a/t*100):0,c=st.k==="behind"?"bad":st.k==="slight"?"warn":"ok";
     return'<div class="m2kpi"><div class="m2kl">'+lab2+'</div><div class="m2kv">'+fmt(a)+(t?'<small>/ '+fmt(t)+'</small>':"")+'</div>'+
       (t?'<div class="m2pb"><i class="'+c+'" style="width:'+w.toFixed(1)+'%"></i><b style="left:'+(p*100).toFixed(1)+'%" title="Where you would usually be by now"></b></div>':'<div class="m2pb"></div>')+
-      '<div class="m2ks">'+chip(st,g)+(t&&fc!=null?'<span class="m2nw">Pace → <b>'+fmt(fc)+'</b> by '+M.days+' '+M.sh+'</span>':"")+vsTxt+'</div></div>'}
-  var hero='<section class="m2hero '+mood+'" id="ccMonth" aria-label="This month"><div class="m2eye"><span class="cc-live"></span>'+M.name+' · '+M.d+' of '+M.days+' days complete'+(ctx?' · '+ctx:"")+'</div>'+
-    '<div class="m2story"><div><h2 class="m2h">'+head+'</h2><p class="m2sub">'+sub+'</p><div class="m2day"><span>'+(M.d?'By day '+M.d+' you usually have <b>'+Math.round(M.pB*100)+'%</b> of a month’s bookings and <b>'+Math.round(M.pW*100)+'%</b> of its walk-ins'+(M.patB&&M.patW?(M.coPat?" (whole-company pattern, last 3 months; too little "+esc(pName(F.proj))+" history)":" (last 3 months)"):M.patB||M.patW?" (partly straight-line: little history)":" (straight-line: little history)"):"First day of the month: pace starts tomorrow")+'.</span></div></div>'+
-    '<div class="m2chart"><div class="m2ct"><span>Net bookings so far, added up day by day'+(ctx?' · '+ctx:"")+'</span><span>'+(TG.b?"target "+TG.b:"no target")+'</span></div>'+m2Chart(M,TG.b)+
+      '<div class="m2ks">'+chip(st,g)+(t&&fc!=null&&!M.past?'<span class="m2nw">Pace → <b>'+fmt(fc)+'</b> by '+M.days+' '+M.sh+'</span>':"")+vsTxt+'</div></div>'}
+  var hero='<section class="m2hero '+mood+'" id="ccMonth" aria-label="'+(M.past?esc(M.full):"This month")+'"><div class="m2eye">'+(M.past?esc(M.full)+' · full month':'<span class="cc-live"></span>'+M.name+' · '+M.d+' of '+M.days+' days complete')+(ctx?' · '+ctx:"")+'</div>'+
+    '<div class="m2story"><div><h2 class="m2h">'+head+'</h2><p class="m2sub">'+sub+'</p><div class="m2day"><span>'+(M.past?'Final figures for the whole month (1–'+M.days+' '+M.sh+')':M.d?'By day '+M.d+' you usually have <b>'+Math.round(M.pB*100)+'%</b> of a month’s bookings and <b>'+Math.round(M.pW*100)+'%</b> of its walk-ins'+(M.patB&&M.patW?(M.coPat?" (whole-company pattern, last 3 months; too little "+esc(pName(F.proj))+" history)":" (last 3 months)"):M.patB||M.patW?" (partly straight-line: little history)":" (straight-line: little history)"):"First day of the month: pace starts tomorrow")+'.</span></div></div>'+
+    '<div class="m2chart"><div class="m2ct"><span>Net bookings'+(M.past?"":" so far")+', added up day by day'+(ctx?' · '+ctx:"")+'</span><span>'+(TG.b?"target "+TG.b:"no target")+'</span></div>'+m2Chart(M,TG.b)+
     '<div class="m2lg">'+(TG.b?'<span><i class="tg"></i>Target pace</span>':"")+'<span><i class="ac"></i>Actual</span><span><i class="fc"></i>At current pace</span></div></div></div>'+
     '<div class="m2kpis'+(HAS_BK?" four":"")+'">'+kpi("Net bookings",S.net,TG.b,bs,gb,fcB,vs(S.net,L.net),M.pB)+kpi("Fresh walk-ins",S.fresh,pnt?null:TG.w,ws,gw,fcW,pnt?"":vs(S.fresh,L.fresh),M.pW).replace('<span class="m2chip none">No target set</span>',pnt?'<span class="m2chip none">Not tagged</span>'+(TG.w?'<span class="m2nw">target '+fmt(TG.w)+'</span>':""):'<span class="m2chip none">No target set</span>')+
     '<div class="m2kpi"><div class="m2kl">Walk-in to booking</div><div class="m2kv">'+(pnt?"–":fp(S.conv))+'</div><div class="m2pb"><i class="ok" style="width:'+(pnt?0:Math.min(100,(S.conv||0)*5)).toFixed(1)+'%;background:linear-gradient(90deg,#FDE68A,#FCD34D)"></i></div><div class="m2ks"><span>'+fmt(S.net)+' net bookings ÷ '+fmt(S.fresh)+' fresh walk-ins</span>'+(!pnt&&S.conv!=null&&L.conv!=null?vs(S.conv,L.conv,1):"")+'</div></div>'+
@@ -1264,13 +1270,13 @@ function cmdHtml(){
     all2.map(function(x){var at=x.mute?"":' data-cproj="'+esc(x.p)+'" tabindex="0"';return'<tr class="'+(x.mute?"mute":"m2row")+(sel&&pHas(sel,x.p)?" on":"")+'"'+at+'><td class="m2pj">'+esc(x.p)+'</td><td>'+m2Bar(x.s.net,x.tg.b,M.cB)+'</td><td>'+m2Walk(x,M)+'</td><td>'+(M.nt?"–":fp(x.s.conv))+'</td>'+(HAS_BK?'<td class="m2sv">'+(x.mute?"–":'<b>'+fcr(x.s.sv)+'</b>'+(x.s.rpsf?'<small>₹'+fmt(Math.round(x.s.rpsf))+'/sq ft</small>':"")+(x.s.sf||x.s.sfx?'<small>'+sqf(x.s.sqft)+'</small>':""))+'</td>':"")+'<td><span class="m2stt '+x.st[1]+'">'+x.st[0]+'</span></td></tr>'}).join("")+'</tbody>'+
     (!sel||(pMulti(sel)&&!all)?'<tfoot><tr><td class="m2pj">'+(sel?"Selected total":"Total")+'</td><td>'+m2Bar(S.net,TG.b,M.pB)+'</td><td>'+(sel?m2Walk({s:S,tg:TG},M):m2Bar(S.fresh,TG.w,M.pW))+'</td><td>'+(sel&&M.nt?"–":fp(S.conv))+'</td>'+(HAS_BK?'<td class="m2sv"><b>'+fcr(S.sv)+'</b><small>'+sqf(S.sqft)+'</small></td>':"")+'<td></td></tr></tfoot>':"")+'</table>';
   var cards='<div class="m2cards">'+all2.map(function(x){var at=x.mute?"":' data-cproj="'+esc(x.p)+'"';return'<div class="m2pc'+(x.mute?" mute":"")+(sel&&pHas(sel,x.p)?" on":"")+'"'+at+'><div class="m2ph"><b>'+esc(x.p)+'</b><span class="m2stt '+x.st[1]+'">'+x.st[0]+'</span></div><div class="m2pr"><span>Bookings</span>'+m2Bar(x.s.net,x.tg.b,M.cB)+'</div><div class="m2pr"><span>Walk-ins</span>'+m2Walk(x,M)+'</div>'+(HAS_BK&&!x.mute&&x.s.gross?'<div class="m2pv"><b>'+fcr(x.s.sv)+'</b>'+(x.s.rpsf?' · ₹'+fmt(Math.round(x.s.rpsf))+'/sq ft':"")+' · '+sqf(x.s.sqft)+'</div>':"")+'</div>'}).join("")+'</div>';
-  var proj='<section class="card m2proj" id="ccProj"><div class="m2ch"><h2>Projects this month</h2><span class="sub">'+(sel?esc(pName(sel))+" selected":"vs target · biggest gap first · tap a project to focus the page")+'</span>'+
+  var proj='<section class="card m2proj" id="ccProj"><div class="m2ch"><h2>Projects '+M.tm+'</h2><span class="sub">'+(sel?esc(pName(sel))+" selected":"vs target · biggest gap first · tap a project to focus the page")+'</span>'+
     (sel?togs("pcmp",[["one",pMulti(sel)?"Selected only":esc(lab(sel))+" only"],["all","All projects"]],all?"all":"one"):"")+'</div>'+(all2.length?tbl+cards:empty("No walk-ins, bookings or targets for "+M.name+" yet"))+
-    (M.nt?'<div class="m2ntn">'+(PR.none.fresh&&!sel?fmt(PR.none.fresh)+" of "+fmt(S.fresh):Math.round(M.nt)+"% of this month’s")+' fresh walk-ins have no project, so walk-ins can’t be judged by project. Fill column B in the Walk-in sheet.</div>':"")+
+    (M.nt?'<div class="m2ntn">'+(PR.none.fresh&&!sel?fmt(PR.none.fresh)+" of "+fmt(S.fresh):Math.round(M.nt)+"% of "+(M.past?M.name+"’s":"this month’s"))+' fresh walk-ins have no project, so walk-ins can’t be judged by project. Fill column B in the Walk-in sheet.</div>':"")+
     '<div class="m2key"><span><b></b>where you’d usually be by now (bookings '+Math.round(M.cB*100)+'%, walk-ins '+Math.round(M.cW*100)+'%)</span><span>Targets: Closing Targets (bookings) and Sourcing Targets (walk-ins), rolled up by project</span></div></section>';
   // ④ one quiet line about data trust
   var dR=dc.filter(function(x){return x.lvl===2}).length,dA=dc.filter(function(x){return x.lvl===1}).length,lag=D.lastV?M.T-D.lastV:-1,bits=[];
-  if(PR.none.fresh)bits.push("<b>"+fmt(PR.none.fresh)+" of "+fmt(S.fresh)+"</b> walk-ins this month have no project");
+  if(PR.none.fresh)bits.push("<b>"+fmt(PR.none.fresh)+" of "+fmt(S.fresh)+"</b> walk-ins "+M.tm+" have no project");
   if(PR.unt.n)bits.push("<b>"+PR.unt.n+"</b> target row"+(PR.unt.n>1?"s":"")+" still say “All”");
   bits.push(lag<0?"no walk-ins match these filters":"last walk-in entered "+dl(D.lastV)+(lag>2?" ("+lag+" days ago)":""));
   var trust='<div class="m2trust '+(dR?"bad":dA?"warn":"ok")+'"><span aria-hidden="true">'+ic(dR||dA?"warn":"check")+'</span><span>'+bits.join(" · ")+'</span><button class="reset" data-ui="m2data" data-uv="'+(ui.m2data?"":"1")+'">'+(ui.m2data?"Hide data checks":"Data checks"+(dR||dA?" ("+(dR+dA)+")":"")+" ›")+'</button></div>';
@@ -1511,7 +1517,7 @@ function render(){
   $("tabCmd").setAttribute("aria-selected",tab==="cmd");$("tabMgmt").setAttribute("aria-selected",tab==="mgmt");$("tabSite").setAttribute("aria-selected",tab==="site");
   charts=[];
   document.querySelector(".app").classList.toggle("cmdtab",tab==="cmd");
-  $("lPer").style.display=tab==="cmd"?"none":"";$("cmd").style.display=tab==="cmd"?"":"none";$("tiles").style.display=tab==="cmd"?"none":"";
+  $("lPer").style.display="";$("cmd").style.display=tab==="cmd"?"":"none";$("tiles").style.display=tab==="cmd"?"none":"";
   if(tab==="cmd"){
     $("focus").style.display="none";$("vis").style.display="none";$("vis").innerHTML="";
     $("cmd").innerHTML=cmdHtml();
@@ -1718,11 +1724,11 @@ document.addEventListener("keydown",function(e){
 document.addEventListener("input",function(e){if(e.target.id==="rq"&&REC_CTX){ui.rq=e.target.value;$("recList").innerHTML=recListHtml(REC_CTX.id,REC_CTX.P)}});
 document.addEventListener("change",function(e){var t=e.target;
   if(/^f(Proj|Cm|Sm|Src)$/.test(t.id))ui.fdimPicked=0;
-  if(t.id==="fPer")F.per=t.value;else if(t.id==="fProj")F.proj=t.value;else if(t.id==="fCm")F.cm=t.value;else if(t.id==="fSm")F.sm=t.value;else if(t.id==="fSrc")F.src=t.value;
+  if(t.id==="fPer"){if(tab==="cmd")ui.ccm=t.value;else F.per=t.value}else if(t.id==="fProj")F.proj=t.value;else if(t.id==="fCm")F.cm=t.value;else if(t.id==="fSm")F.sm=t.value;else if(t.id==="fSrc")F.src=t.value;
   else if(t.matches("[data-why]")){if(t.getAttribute("data-why")==="sWhy")ui.swhy=t.value;else ui.why=t.value}else return;
   render();
 });
-$("freset").onclick=function(){ui.fdimPicked=0;ui.ccat="";Object.assign(F,{per:"mtd",proj:"",cm:"",sm:"",src:"",cp:""});focus=null;render()};
+$("freset").onclick=function(){ui.fdimPicked=0;ui.ccat="";ui.ccm="mtd";Object.assign(F,{per:"mtd",proj:"",cm:"",sm:"",src:"",cp:""});focus=null;render()};
 function mProjOpen(o){$("mProjP").hidden=!o;$("mProjB").setAttribute("aria-expanded",o?"true":"false")}
 $("mProjB").onclick=function(){mProjOpen($("mProjP").hidden)};
 $("mProjP").addEventListener("click",function(e){if(e.target.id==="mProjC"){F.proj="";ui.fdimPicked=0;ui.pcmp="";render()}else if(e.target.id==="mProjD"){mProjOpen(false);$("mProjB").focus()}});
