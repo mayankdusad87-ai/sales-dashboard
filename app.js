@@ -1615,8 +1615,11 @@ function achChart(el,items,plot){
 function setLive(){var el=$("live"),t=$("liveTxt");if(!DATA){t.textContent=loadErr||"Loading…";return}
   var d=new Date(DATA.asOf),age=(Date.now()-d.getTime())/6e4;el.className="live"+(age>15||loadErr?" stale":"");
   var ed=DATA.sheetModified?new Date(DATA.sheetModified):d,o={timeZone:"Asia/Kolkata",day:"numeric",month:"short",hour:"numeric",minute:"2-digit"};
-  t.innerHTML=(loadErr?"Offline · ":"")+'Updated <span class="lu">as on </span>'+esc(ed.toLocaleString("en-IN",o));
-  el.title="Sheet last edited "+ed.toLocaleString("en-IN",o)+" (any change to All Data.xlsx). Dashboard last checked the sheet at "+d.toLocaleString("en-IN",o)+" and checks again every 5 minutes.";}
+  // the latest walk-in (fresh or revisit) or booking in the data this person can see, all projects; future dates (typos) are ignored
+  var T=today(),lv=0,lb=0;ROWS.forEach(function(r){if(r.vday>lv&&r.vday<=T)lv=r.vday;if(r.bk&&r.bday>lb&&r.bday<=T)lb=r.bday});
+  var yr=function(x){return dl(x)+(ymd(x)[0]!==ymd(T)[0]?" "+ymd(x)[0]:"")},last=Math.max(lv,lb);
+  t.innerHTML=(loadErr?"Offline · ":"")+(last?'Last entry '+esc(yr(last))+'<span class="lu"> · '+(lb>=lv?"booking":"walk-in")+'</span>':'No entries yet');
+  el.title="Last walk-in: "+(lv?yr(lv):"none")+"\nLast booking: "+(lb?yr(lb):"none")+"\nSheet checked "+d.toLocaleString("en-IN",o)+" (again every 5 minutes)";}
 var LD_STEPS=["Connecting to the Google Sheet…","Reading walk-ins…","Matching bookings and cancellations…","Lining up targets…","Opening the Control Tower…"],ldI=0,ldT=null;
 function ldStart(){var el=$("loading");el.classList.remove("out");el.style.display="";ldI=0;$("loadMsg").className="ldstep";$("loadMsg").textContent=LD_STEPS[0];$("ldBar").style.width="8%";
   clearInterval(ldT);ldT=setInterval(function(){if(ldI>=LD_STEPS.length-1)return;ldI++;var m=$("loadMsg");m.classList.add("fade");setTimeout(function(){m.textContent=LD_STEPS[ldI];m.classList.remove("fade")},250);$("ldBar").style.width=(8+ldI*20)+"%"},1100)}
