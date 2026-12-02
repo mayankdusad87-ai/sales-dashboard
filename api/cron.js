@@ -1,5 +1,5 @@
 // GET /api/cron — called by Vercel Cron every day at 03:30 UTC (9:00 AM India time), see vercel.json.
-// Sends the automatic emails due today (lib/auto.js): the monthly report on the 1st, the mid-month report on the 15th.
+// Sends the automatic emails due today (lib/auto.js): the monthly report on the 2nd, the mid-month report on the 15th.
 // Needs two settings in Vercel (never in the code or chat):
 //   CRON_SECRET               - any long random text; Vercel sends it with each cron call, so nobody else can trigger this
 //   SUPABASE_SERVICE_ROLE_KEY - lets the server read people and rights and write the send history without a user signed in
@@ -41,7 +41,9 @@ module.exports = async (req, res) => {
     try { built = build(data, { ym: per.ym, to: per.to || undefined, projects: ["*"], url: SITE }); }
     catch (e) { await log({ job_name: job.name, period: per.ym, kind: "auto", to_count: 0, ok: false, error: "build: " + String(e.message || e).slice(0, 250), sent_by: "automatic" }); out.push({ which, ok: false }); continue; }
     // already sent for this period?
-    const done = await get("email_sends?select=id&kind=eq.auto&ok=is.true&job_name=eq." + encodeURIComponent(job.name) + "&period=eq." + encodeURIComponent(built.period) + "&limit=1").catch(() => []);
+    // also under the job's old names (the monthly report was "(1st)" until Dec 2026), so a rename never sends a month twice
+    const names = [job.name].concat(job.was || []).map((n) => "\"" + n + "\"").join(",");
+    const done = await get("email_sends?select=id&kind=eq.auto&ok=is.true&job_name=in." + encodeURIComponent("(" + names + ")") + "&period=eq." + encodeURIComponent(built.period) + "&limit=1").catch(() => []);
     if (done.length) { out.push({ which, skipped: "already sent" }); continue; }
     const count = R.to.length + R.cc.length + R.bcc.length;
     if (!R.to.length) { await log({ job_name: job.name, period: built.period, kind: "auto", to_count: 0, ok: false, error: "No recipients: nobody has the rights for this email", sent_by: "automatic" }); out.push({ which, ok: false }); continue; }
