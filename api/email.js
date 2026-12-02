@@ -7,6 +7,8 @@
 const { getVisible, whoIs, SB, tooMany, ipOf } = require("./data");
 const { build, lastFullMonth } = require("../lib/report");
 const auto = require("../lib/auto");
+const { buildTargets, thisMonth } = require("../lib/targets");
+const TARGET_NAME = "Target email";
 
 const FROM = process.env.EMAIL_FROM || "Raghav Realty Control Tower <noreply@raghavgroup.in>";
 const SITE = process.env.SITE_URL || "https://sales-dashboard-pi-one.vercel.app";
@@ -84,6 +86,50 @@ module.exports = async (req, res) => {
     } catch (e) { err = String(e.message || e).slice(0, 300); }
     await logSend(token, { job_name: job.name, period: built.period, kind: "test", to_count: 1, ok, error: err || null, sent_by: me.email });
     return ok ? send(res, 200, { sent: true, to: me.email }) : send(res, 502, { error: "send", message: err });
+  }
+
+  // the target email (lib/targets.js): this month's targets, project-wise. To = Management, Cc = Site Heads, Bcc = admins.
+  //   mode "preview" -> email + recipients + whether it was already sent this month; "test" -> to the signed-in admin only;
+  //   "send" -> to everyone (asks first on the screen if it already went out this month: force = true)
+  if (body.action === "targets") {
+    const ym = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(body.ym || "")) ? body.ym : thisMonth();
+    const h = { apikey: SB.anon, Authorization: "Bearer " + token };
+    let built, R, last = null;
+    try {
+      const [mem, acc, prev] = await Promise.all([
+        fetch(SB.url + "/rest/v1/members?select=*", { headers: h }).then((r) => r.json()),
+        fetch(SB.url + "/rest/v1/access?select=*", { headers: h }).then((r) => r.json()),
+        fetch(SB.url + "/rest/v1/email_sends?select=at,sent_by,to_count&kind=eq.targets&ok=is.true&period=eq." + ym + "&order=at.desc&limit=1", { headers: h }).then((r) => (r.ok ? r.json() : [])).catch(() => [])
+      ]);
+      R = auto.recipients("targets", mem, acc);
+      last = Array.isArray(prev) && prev[0] ? prev[0] : null;
+      built = buildTargets(await getVisible(false, h), { ym, url: SITE });
+    } catch (e) { return send(res, 500, { error: "build", message: "Could not build the target email: " + String(e.message || e).slice(0, 200) }); }
+    const info = { name: TARGET_NAME, subject: built.subject, html: built.html, period: built.period, stats: built.stats, to: R.to, cc: R.cc, bcc: R.bcc, last };
+    if (body.mode !== "test" && body.mode !== "send") return send(res, 200, info);
+    if (!built.stats.hasTargets) return send(res, 400, { error: "none", message: "No targets for this month in the sheet yet." });
+    const test = body.mode === "test";
+    if (!test && last && body.force !== true) return send(res, 409, { error: "already", message: "Already sent this month", last });
+    if (!test && !R.to.length) return send(res, 400, { error: "to", message: "Nobody to send it to. Add people in Admin → People and rights." });
+    if (!test && R.to.length + R.cc.length + R.bcc.length > 50) return send(res, 400, { error: "many", message: "At most 50 recipients in one email." });
+    const key = process.env.RESEND_API_KEY;
+    if (!key) return send(res, 500, { error: "config", message: "RESEND_API_KEY is not set in Vercel." });
+    // two clicks at the same instant: the email service drops the second one
+    const once = test ? "ct-test-" + Date.now() : "ct-targets-" + ym + "-" + Math.floor(Date.now() / 6e5);
+    const msg = test ? { from: FROM, to: [me.email], subject: "[Test] " + built.subject, html: built.html } : { from: FROM, to: R.to, subject: built.subject, html: built.html };
+    if (!test && R.cc.length) msg.cc = R.cc;
+    if (!test && R.bcc.length) msg.bcc = R.bcc;
+    msg.headers = { "X-Entity-Ref-ID": once };
+    let ok = false, err = "";
+    try {
+      const hd = { Authorization: "Bearer " + key, "Content-Type": "application/json" };
+      if (!test) hd["Idempotency-Key"] = once;
+      const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: hd, body: JSON.stringify(msg) });
+      const j = await r.json().catch(() => ({})); ok = r.ok; if (!ok) err = String(j.message || j.error || "Resend said " + r.status).slice(0, 300);
+    } catch (e) { err = String(e.message || e).slice(0, 300); }
+    const count = test ? 1 : R.to.length + R.cc.length + R.bcc.length;
+    await logSend(token, { job_name: TARGET_NAME, period: ym, kind: test ? "test" : "targets", to_count: count, ok, error: err || null, sent_by: me.email });
+    return ok ? send(res, 200, { sent: true, count, to: test ? me.email : undefined, subject: built.subject }) : send(res, 502, { error: "send", message: err });
   }
 
   let out;

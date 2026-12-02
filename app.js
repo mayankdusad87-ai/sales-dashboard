@@ -1457,7 +1457,7 @@ function emlRender(){
   if(!EML.loaded){if(!EML.busy)emlLoad();return'<section class="card"><h2>Emails</h2><div class="sub">Loading…</div></section>'}
   if(EML.missing)return'<section class="card hwarn" role="alert"><h2>One step first</h2><div class="sub" style="margin:0">Run <b>supabase/email.sql</b> once in Supabase → SQL Editor, then open this tab again.</div></section>';
   var h=(EML.err?'<section class="card hwarn" role="alert">'+esc(EML.err)+'</section>':"")+(EML.ed?emlEditor():emlList());
-  var hist=EML.sends.map(function(s){return'<tr><td style="white-space:nowrap">'+esc(new Date(s.at).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}))+'</td><td>'+esc(s.job_name||"")+'</td><td>'+esc(s.period?ymLab(+s.period.slice(0,7).replace("-",""))+(/-to(\d+)$/.test(s.period)?" 1–"+s.period.match(/-to(\d+)$/)[1]:""):"")+'</td><td>'+(s.kind==="test"?"Test to "+esc(s.sent_by||""):s.kind==="manual"?"Sent now · "+fmt(s.to_count||0)+" recipients · by "+esc(s.sent_by||""):s.kind==="auto"?"Automatic · "+fmt(s.to_count||0)+" recipients":"Scheduled · "+fmt(s.to_count||0)+" recipients")+'</td><td>'+(s.ok?'<span class="atag ok">Sent</span>':'<span class="atag bad" title="'+esc(s.error||"")+'">Failed</span> <span class="dim">'+esc((s.error||"").slice(0,80))+'</span>')+'</td></tr>'}).join("");
+  var hist=EML.sends.map(function(s){return'<tr><td style="white-space:nowrap">'+esc(new Date(s.at).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}))+'</td><td>'+esc(s.job_name||"")+'</td><td>'+esc(s.period?ymLab(+s.period.slice(0,7).replace("-",""))+(/-to(\d+)$/.test(s.period)?" 1–"+s.period.match(/-to(\d+)$/)[1]:""):"")+'</td><td>'+(s.kind==="test"?"Test to "+esc(s.sent_by||""):s.kind==="manual"?"Sent now · "+fmt(s.to_count||0)+" recipients · by "+esc(s.sent_by||""):s.kind==="auto"?"Automatic · "+fmt(s.to_count||0)+" recipients":s.kind==="targets"?"Sent · "+fmt(s.to_count||0)+" recipients · by "+esc(s.sent_by||""):"Scheduled · "+fmt(s.to_count||0)+" recipients")+'</td><td>'+(s.ok?'<span class="atag ok">Sent</span>':'<span class="atag bad" title="'+esc(s.error||"")+'">Failed</span> <span class="dim">'+esc((s.error||"").slice(0,80))+'</span>')+'</td></tr>'}).join("");
   return h+'<section class="card"><h2>Send history</h2><div class="sub">Every email sent from here, latest 30.</div><table class="alog"><tbody>'+(hist||'<tr><td>Nothing sent yet.</td></tr>')+'</tbody></table></section>';
 }
 function emlList(){
@@ -1466,10 +1466,23 @@ function emlList(){
   var AJ=[["monthly","Monthly report","2nd of each month, 9 AM","Last full month, all projects","To: Management · Cc: Site Heads · Bcc: admins"],["mid","Mid-month report","15th of each month, 9 AM","This month so far (1st–14th), all projects","To: Site Heads · Cc: admins"]];
   var aRows=AJ.map(function(a){var nm=a[0]==="monthly"?["Automatic · monthly report (2nd)","Automatic · monthly report (1st)"]:["Automatic · mid-month report (15th)"],last=EML.sends.filter(function(s){return s.kind==="auto"&&nm.indexOf(s.job_name)>=0})[0];
     return'<tr><td><b>'+a[1]+'</b><span class="atag ok">Automatic</span><div class="dim" style="font-size:12px">'+esc(a[3])+'</div></td><td style="white-space:normal">'+esc(a[4])+'<div class="dim" style="font-size:12px">'+esc(a[2])+' India time · people from People and rights'+(last?' · last: '+esc(new Date(last.at).toLocaleDateString("en-IN",{day:"numeric",month:"short"}))+(last.ok?" sent":" failed"):"")+'</div></td><td style="white-space:nowrap"><button class="abtn ghost" data-adm="emauto" data-w="'+a[0]+'" data-m="prev">Preview</button> <button class="abtn ghost" data-adm="emauto" data-w="'+a[0]+'" data-m="test">Send test to me</button></td></tr>'}).join("");
-  return'<section class="card"><h2>Automatic emails</h2><div class="sub">Sent by themselves from noreply@raghavgroup.in. Recipients follow Admin → People and rights (active people, except anyone whose automatic emails are stopped): change someone’s rights and the next email follows. Preview shows today’s recipients.</div><table class="admt" style="margin-top:8px"><thead><tr><th>Email</th><th>Recipients · schedule</th><th></th></tr></thead><tbody>'+aRows+'</tbody></table></section>'+
+  return tgtCard()+'<section class="card"><h2>Automatic emails</h2><div class="sub">Sent by themselves from noreply@raghavgroup.in. Recipients follow Admin → People and rights (active people, except anyone whose automatic emails are stopped): change someone’s rights and the next email follows. Preview shows today’s recipients.</div><table class="admt" style="margin-top:8px"><thead><tr><th>Email</th><th>Recipients · schedule</th><th></th></tr></thead><tbody>'+aRows+'</tbody></table></section>'+
     '<section class="card"><h2>Other emails</h2><div class="sub">Your own setups, sent only when you press “Send now to recipients”. Each reports the last full month for the projects you pick.</div>'+
     '<button class="abtn" data-adm="emnew">New email</button>'+
     (rows?'<table class="admt" style="margin-top:12px"><thead><tr><th>Email</th><th>Recipients · schedule</th><th></th></tr></thead><tbody>'+rows+'</tbody></table>':'<div class="note" style="margin-top:10px">No emails set up yet.</div>')+'</section>';
+}
+// the target email: this month's targets, project-wise, sent by an admin once MIS has put them in the sheet (lib/targets.js, /api/email action "targets")
+function tgtMonth(ym){return new Date(Date.UTC(+ym.slice(0,4),+ym.slice(5,7)-1,1)).toLocaleString("en-IN",{month:"long",year:"numeric",timeZone:"UTC"})}
+function tgtCard(){var ym=SalesTargets.thisMonth(),mon=tgtMonth(ym),s=null;try{s=SalesTargets.buildTargets(DATA,{ym:ym}).stats}catch(e){console.error(e)}
+  var has=!!(s&&s.hasTargets),last=EML.sends.filter(function(x){return x.kind==="targets"&&x.ok&&x.period===ym})[0],off=has?"":" disabled";
+  var what=has?'<b>'+fmt(s.bookings)+'</b> net bookings · <b>'+fmt(s.walkins)+'</b> fresh walk-ins · '+s.projects+' project'+(s.projects===1?"":"s")+
+      (s.untagged?' <span class="atag so" title="These rows have “All” in column C instead of a project name. They are shown on one line.">'+s.untagged+' row'+(s.untagged>1?"s say":" says")+' “All”</span>':"")+
+      (s.missing.length?' <span class="atag so" title="Had a target or bookings last month, no target this month: '+esc(s.missing.join(", "))+'">'+s.missing.length+' project'+(s.missing.length>1?"s":"")+' with no target</span>':"")
+    :'<span class="atag so">Not in the sheet yet</span> No '+esc(mon)+' targets in Closing Targets or Sourcing Targets. The dashboard reads the sheet every 5 minutes.';
+  var sent=last?'<span class="atag ok">Sent</span> '+esc(new Date(last.at).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}))+' by '+esc(last.sent_by||"an admin")+' to '+fmt(last.to_count||0)+' people':'Not sent yet for '+esc(mon);
+  return'<section class="card"><h2>Target email · '+esc(mon)+'</h2><div class="sub">Once the month’s targets are in the sheet, check them here and send. Project-wise, with last month’s target and result beside each project.</div>'+
+    '<table class="admt" style="margin-top:8px"><tbody><tr><td style="white-space:normal">'+what+'<div class="dim" style="font-size:12px;margin-top:4px">To: Management · Cc: Site Heads · Bcc: admins · people from People and rights</div><div class="dim" style="font-size:12px">'+sent+'</div></td></tr></tbody></table>'+
+    '<div class="aact"><button class="abtn" data-adm="emtgt" data-m="send"'+off+'>Send email</button><button class="abtn ghost" data-adm="emtgt" data-m="prev">Preview</button><button class="abtn ghost" data-adm="emtgt" data-m="test"'+off+'>Send test to me</button></div></section>';
 }
 function emlEditor(){var d=EML.ed,all=d.projects.indexOf("*")>=0,projs=projList().filter(function(p){return p&&p!=="All"}).sort();
   var people=ADM.m.filter(function(m){return m.active}).map(function(m){return'<option value="'+esc(m.email)+'">'+esc(m.full_name||"")+'</option>'}).join("");
@@ -1512,6 +1525,21 @@ function emlAction(a,x){
       .then(function(r){return r.json().catch(function(){return{message:"Server said "+r.status}}).then(function(j){return{ok:r.ok,j:j}})})
       .then(function(o){if(!o.ok){toast("Not done: "+(o.j.message||o.j.error||"unknown"));return}if(md==="test"){toast("Test sent to "+o.j.to);emlLoad()}else emAutoShow(o.j)},function(){toast("No connection")})
       .then(function(){x.disabled=false;x.textContent=lab0});return}
+  if(a==="emtgt"){if(x.disabled)return;var tm=x.getAttribute("data-m"),tl=x.textContent,tym=SalesTargets.thisMonth();
+    var call=function(b){return fetch("/api/email",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+SESSION.access_token},body:JSON.stringify(Object.assign({action:"targets",ym:tym},b))})
+      .then(function(r){return r.json().catch(function(){return{message:"Server said "+r.status}}).then(function(j){return{ok:r.ok,j:j}})})};
+    var why=function(o){return o.j.message||o.j.error||"unknown"},nc=function(){toast("No connection")},done=function(){x.disabled=false;x.textContent=tl};
+    x.disabled=true;x.textContent=tm==="test"?"Sending…":tm==="prev"?"Building…":"Checking…";
+    if(tm==="prev"){call({mode:"preview"}).then(function(o){if(!o.ok){toast("Not done: "+why(o));return}emAutoShow(o.j)},nc).then(done);return}
+    if(tm==="test"){call({mode:"test"}).then(function(o){toast(o.ok?"Test sent to "+o.j.to:"Not sent: "+why(o));emlLoad()},nc).then(done);return}
+    // Send: today's recipients from the server first, then one question, then send
+    call({mode:"preview"}).then(function(o){if(!o.ok){toast("Not sent: "+why(o));return}var j=o.j,n=j.to.length+j.cc.length+j.bcc.length;
+      if(!j.stats.hasTargets){toast("No targets for this month in the sheet yet");return}
+      var L=function(l,v){return v.length?"\n"+l+" ("+v.length+"): "+v.join(", "):""};
+      var q=(j.last?"Already sent"+(j.last.at?" on "+new Date(j.last.at).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"")+" by "+(j.last.sent_by||"an admin")+". Send it again?\n\n":"")+
+        "Send “"+j.subject+"” to "+n+" "+(n===1?"person":"people")+"?\n"+L("To",j.to)+L("Cc",j.cc)+L("Bcc",j.bcc);
+      if(!confirm(q))return;x.textContent="Sending…";
+      return call({mode:"send",force:!!j.last}).then(function(r){toast(r.ok?"Sent to "+r.j.count+" "+(r.j.count===1?"person":"people"):"Not sent: "+why(r));emlLoad()})},nc).then(done);return}
   if(a==="emnew"){EML.ed=emBlank();admRender();return}
   if(a==="emedit"){var j=EML.jobs.filter(function(z){return z.id===x.getAttribute("data-id")})[0];if(!j)return;
     EML.ed={id:j.id,name:j.name,active:j.active,projects:(j.projects||["*"]).slice(),to_list:(j.to_list||[]).slice(),cc_list:(j.cc_list||[]).slice(),bcc_list:(j.bcc_list||[]).slice(),day_of_month:j.day_of_month,send_hour:j.send_hour,sections:Object.assign({decisions:true,cards:true,channel:true,realisation:true},j.sections||{}),ym:SalesReport.lastFullMonth()};admRender();return}
