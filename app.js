@@ -1303,7 +1303,7 @@ function logA(ev,screen,detail){try{if(!SB||!SB.rpc||!SESSION)return Promise.res
 var SCR_LAST="";
 function trackScreen(){if(!ME||document.hidden)return;
   var s=tab==="cmd"?"Command Centre":tab==="mgmt"?"Management":tab==="site"?"Site Head":"Admin",
-    d=tab==="admin"?(ADM.view==="email"?"Emails":ADM.view==="log"?"Access log":"People and rights"):tab==="cmd"?"":(tab==="site"?[sLab()]:[]).concat(focus?[(tab==="site"&&REC[focus])||M(focus).label]:[]).filter(Boolean).join(" · "),k=s+"|"+d;
+    d=tab==="admin"?(ADM.view==="email"?"Emails":ADM.view==="log"?"Access log":ADM.view==="proj"?"Projects":"People and rights"):tab==="cmd"?"":(tab==="site"?[sLab()]:[]).concat(focus?[(tab==="site"&&REC[focus])||M(focus).label]:[]).filter(Boolean).join(" · "),k=s+"|"+d;
   if(k===SCR_LAST)return;SCR_LAST=k;logA("screen",s,d)}
 /* admin: access log view */
 var ALG={sum:[],rows:[],loaded:false,busy:false,missing:false,err:"",who:"",scr:"",days:30,more:false};
@@ -1350,12 +1350,13 @@ function admRender(){var el=$("adm");if(!SB||!SESSION||!(ME&&ME.admin)){el.inner
       tr+='<tr><td colspan="3"><div class="agrid"><table><thead><tr><th>Project</th><th>Control Tower</th><th>Management</th><th>Site Head</th></tr></thead><tbody><tr class="all"><td>All projects, including future ones</td><td>'+cb("*","control_tower")+'</td><td>'+cb("*","management")+'</td><td>'+cb("*","site_head")+'</td></tr>'+
         projs.map(function(p){return'<tr><td>'+esc(p)+'</td><td>'+cb(p,"control_tower")+'</td><td>'+cb(p,"management")+'</td><td>'+cb(p,"site_head")+'</td></tr>'}).join("")+'</tbody></table>'+
         '<div class="note">Control Tower = Control Tower tab only. Management = Control Tower and Management tabs. Site Head = Site Head tab, including customer names. Greyed ticks are covered by “All projects”. Changes save at once and apply the next time the person loads the dashboard.</div>'+
-        '<div class="aact"><button class="abtn ghost" data-adm="copy" data-em="'+esc(m.email)+'">Copy invite message</button>'+'<button class="abtn ghost" data-adm="autoemail" data-em="'+esc(m.email)+'" title="The 1st and 15th emails only; dashboard access stays as it is">'+(m.auto_email===false?"Send automatic emails again":"Stop automatic emails")+'</button>'+(me?"":'<button class="abtn ghost" data-adm="active" data-em="'+esc(m.email)+'">'+(m.active?"Switch off access":"Switch access back on")+'</button><button class="abtn danger" data-adm="remove" data-em="'+esc(m.email)+'">Remove person</button>')+'</div></div></td></tr>'}
+        '<div class="aact"><button class="abtn ghost" data-adm="copy" data-em="'+esc(m.email)+'">Copy invite message</button>'+'<button class="abtn ghost" data-adm="autoemail" data-em="'+esc(m.email)+'" title="The 2nd and 15th emails only; dashboard access stays as it is">'+(m.auto_email===false?"Send automatic emails again":"Stop automatic emails")+'</button>'+(me?"":'<button class="abtn ghost" data-adm="active" data-em="'+esc(m.email)+'">'+(m.active?"Switch off access":"Switch access back on")+'</button><button class="abtn danger" data-adm="remove" data-em="'+esc(m.email)+'">Remove person</button>')+'</div></div></td></tr>'}
     return tr}).join("");
   var logRows=ADM.log.map(function(l){return'<tr><td style="white-space:nowrap">'+esc(new Date(l.at).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}))+'</td><td>'+esc(l.actor||"system")+'</td><td>'+esc(admLogText(l))+'</td></tr>'}).join("");
-  var seg='<div class="aseg" role="tablist" aria-label="Admin sections"><button role="tab" data-adm="view" data-v="people" aria-selected="'+(ADM.view!=="email"&&ADM.view!=="log")+'">People and rights</button><button role="tab" data-adm="view" data-v="email" aria-selected="'+(ADM.view==="email")+'">Emails</button><button role="tab" data-adm="view" data-v="log" aria-selected="'+(ADM.view==="log")+'">Access log</button></div>';
+  var seg='<div class="aseg" role="tablist" aria-label="Admin sections"><button role="tab" data-adm="view" data-v="people" aria-selected="'+(ADM.view!=="email"&&ADM.view!=="log"&&ADM.view!=="proj")+'">People and rights</button><button role="tab" data-adm="view" data-v="proj" aria-selected="'+(ADM.view==="proj")+'">Projects</button><button role="tab" data-adm="view" data-v="email" aria-selected="'+(ADM.view==="email")+'">Emails</button><button role="tab" data-adm="view" data-v="log" aria-selected="'+(ADM.view==="log")+'">Access log</button></div>';
   if(ADM.view==="email"){el.innerHTML=seg+emlRender();return}
   if(ADM.view==="log"){el.innerHTML=seg+algRender();return}
+  if(ADM.view==="proj"){el.innerHTML=seg+prjRender();return}
   el.innerHTML=seg+(ADM.err?'<section class="card hwarn" role="alert">'+esc(ADM.err)+'</section>':"")+
     '<section class="card"><h2>People and rights</h2><div class="sub">Add a person, then tick what they may see for each project. They create their own password with "Create account" on the sign-in screen.</div>'+
     '<form class="admadd" id="admAdd"><input type="email" id="admEmail" placeholder="Email" required><input type="text" id="admName" placeholder="Full name"><button class="abtn" type="submit">Add person</button></form>'+
@@ -1363,6 +1364,7 @@ function admRender(){var el=$("adm");if(!SB||!SESSION||!(ME&&ME.admin)){el.inner
     '<section class="card"><h2>Change log</h2><div class="sub">Who gave or removed access, and when (latest 40).</div><table class="alog"><tbody>'+(logRows||'<tr><td>No changes yet.</td></tr>')+'</tbody></table></section>';
 }
 function admLogText(l){var d=l.detail||{},a=d.after||d,b=d.before;
+  if(/^hidden_projects/.test(l.action))return(/delete/.test(l.action)?"Showed project ":"Hid project ")+a.project+" (dashboard and emails)";
   if(/^access/.test(l.action)){var w=[a.management?"Management":a.control_tower?"Control Tower":"",a.site_head?"Site Head":""].filter(Boolean).join(" + ");var pj=a.project==="*"?"all projects":a.project;
     if(/delete/.test(l.action))return"Removed all rights on "+pj+" for "+a.email;return(w?"Gave "+w:"Removed rights")+" on "+pj+" to "+a.email}
   if(/insert/.test(l.action))return"Added "+(a.full_name?a.full_name+" ("+a.email+")":a.email);
@@ -1393,6 +1395,45 @@ function admAction(x){var a=x.getAttribute("data-adm"),em=x.getAttribute("data-e
   if(a==="active"){var m2=ADM.m.filter(function(z){return z.email===em})[0];admSave(SB.from("members").update({active:!m2.active}).eq("email",em),m2.active?"Access switched off":"Access switched back on");return}
   if(a==="remove"){if(!confirm("Remove "+em+" and all their rights? They will no longer be able to sign in to see data."))return;ADM.open="";admSave(SB.from("members").delete().eq("email",em),"Removed "+em)}}
 document.addEventListener("click",function(e){var x=e.target.closest&&e.target.closest("[data-adm]");if(x){e.preventDefault();admAction(x)}});
+/* ---------- admin: hide a project everywhere (Supabase "hidden_projects"; the server leaves hidden projects out of the data and the emails) ---------- */
+var PRJ={h:[],loaded:false,busy:false,err:"",missing:false};
+function prjLoad(){if(!SB||!SESSION)return;PRJ.busy=true;
+  SB.from("hidden_projects").select("*").order("project").then(function(r){PRJ.busy=false;PRJ.loaded=true;var m=r.error&&(r.error.message||"");
+    PRJ.missing=!!(m&&/hidden_projects|does not exist|schema cache/i.test(m));PRJ.err=m&&!PRJ.missing?m:"";PRJ.h=r.data||[];if(tab==="admin"&&ADM.view==="proj")admRender()})}
+// what the admin needs to decide: units left, and when the project last had a walk-in or a booking
+function prjFacts(p){var iv=inv(p),lv=0,lb=0,T=today();
+  ROWS.forEach(function(r){if(r.proj!==p)return;if(r.vday>lv&&r.vday<=T)lv=r.vday;if(r.bk&&r.bday>lb&&r.bday<=T)lb=r.bday});
+  var yr=function(d){return dl(d)+(ymd(d)[0]!==ymd(T)[0]?" "+ymd(d)[0]:"")},bits=[];
+  if(iv.tot)bits.push(fmt(iv.Unsold)+" of "+fmt(iv.tot)+" unsold");
+  if(lb)bits.push("last booking "+yr(lb));else if(lv)bits.push("last walk-in "+yr(lv));else bits.push("no walk-ins or bookings");
+  return{soldOut:iv.tot>0&&iv.Unsold===0,text:bits.join(" · ")}}
+function prjRow(p,on,sub,tag){var lab=(on?"Hide ":"Show ")+p;
+  return'<label class="prow'+(on?"":" off")+'"><span class="pinfo"><span class="pnm"><b>'+esc(p)+'</b>'+(tag||"")+'</span><small>'+esc(sub)+'</small></span>'+
+    '<input type="checkbox" role="switch" class="psw" data-prj="'+esc(p)+'"'+(on?" checked":"")+(PRJ.missing||PRJ.busy?" disabled":"")+' aria-label="'+esc(lab)+'"></label>'}
+function prjRender(){
+  if(!PRJ.loaded){if(!PRJ.busy)prjLoad();return'<section class="card"><h2>Projects</h2><div class="sub">Loading…</div></section>'}
+  var hid={};PRJ.h.forEach(function(x){hid[x.project]=x});
+  var shown=projList().filter(function(p){return p&&p!=="All"&&!hid[p]}).map(function(p){return{p:p,f:prjFacts(p)}})
+    .sort(function(a,b){return(b.f.soldOut-a.f.soldOut)||a.p.localeCompare(b.p)});
+  var nSo=shown.filter(function(x){return x.f.soldOut}).length;
+  return(PRJ.missing?'<section class="card hwarn" role="alert">Run <b>supabase/hidden-projects.sql</b> in Supabase (SQL Editor) once, then reload this page.</section>':"")+
+    (PRJ.err?'<section class="card hwarn" role="alert">'+esc(PRJ.err)+'</section>':"")+
+    '<section class="card"><h2>Projects</h2><div class="sub">Switch a project off to hide it for everyone: every dashboard tab and both automatic emails, past numbers included. Switch it on to bring it all back.</div>'+
+    '<div class="pgh">Shown · '+shown.length+(nSo?' <span class="atag so">'+nSo+' sold out</span>':"")+'</div>'+
+    (shown.length?'<div class="plist">'+shown.map(function(x){return prjRow(x.p,true,x.f.text,x.f.soldOut?'<span class="atag so">Sold out</span>':"")}).join("")+'</div>':'<div class="note">No projects in the data.</div>')+
+    (PRJ.h.length?'<div class="pgh">Hidden · '+PRJ.h.length+'</div><div class="plist">'+PRJ.h.map(function(x){
+      return prjRow(x.project,false,"Hidden "+(x.hidden_at?new Date(x.hidden_at).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"")+(x.hidden_by?" by "+x.hidden_by:""),"")}).join("")+'</div>':"")+
+    '</section>';
+}
+document.addEventListener("change",function(e){var c=e.target;if(!c.matches||!c.matches("[data-prj]"))return;
+  var p=c.getAttribute("data-prj"),show=c.checked;
+  if(!show&&!confirm("Hide "+p+"?\n\nIt disappears for everyone, from every dashboard tab and both automatic emails, past numbers included. You can switch it back on here at any time.")){c.checked=true;return}
+  PRJ.busy=true;admRender();
+  (show?SB.from("hidden_projects").delete().eq("project",p):SB.from("hidden_projects").insert({project:p})).then(function(r){
+    PRJ.busy=false;if(r&&r.error){toast("Not saved: "+r.error.message);prjLoad();return}
+    // a hidden project can't stay picked in the filters
+    if(!show&&F.proj)F.proj=pSel(F.proj).filter(function(q){return q!==p}).join(PSEP);
+    toast(show?p+" is shown again":p+" is hidden");prjLoad();load()})});
 /* ---------- admin: scheduled management emails (setups in Supabase "email_jobs", sends logged in "email_sends") ---------- */
 var EML={jobs:[],sends:[],loaded:false,busy:false,err:"",missing:false,ed:null,prev:null,phone:false};
 var EM_SEC=[["decisions","Decisions for you","biggest ₹ impact first: what happened, why and the choice to make"],["channel","Direct against partner, and cancellations","is the direct price lower only by the commission saved; partner share; cancellations"],["realisation","₹ per sq ft","column in the project table, against the last 3 months; price cuts on the same configuration"]];

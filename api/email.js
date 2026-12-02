@@ -4,7 +4,7 @@
 //   { action: "send", job }     -> sends the SAVED setup (job.id) to its To/Cc/Bcc for job.ym; recipients come from the database, not the screen
 // "job" is the email setup as it stands on the admin screen (saved or not): name, projects, sections, ym (optional).
 // Every test send is written to email_sends. Scheduled sending (Phase 3) will reuse buildFor().
-const { getData, whoIs, SB, tooMany, ipOf } = require("./data");
+const { getVisible, whoIs, SB, tooMany, ipOf } = require("./data");
 const { build, lastFullMonth } = require("../lib/report");
 const auto = require("../lib/auto");
 
@@ -29,8 +29,9 @@ function clean(job) {
   return { id: /^[0-9a-f-]{36}$/i.test(String(job.id || "")) ? job.id : null, name: String(job.name || "Sales report").slice(0, 120), projects: projects.length ? projects : ["*"], sections, ym };
 }
 
-async function buildFor(job) {
-  const data = await getData(false);
+// h = Supabase headers of the signed-in admin; hidden projects (Admin → Projects) are left out
+async function buildFor(job, h) {
+  const data = await getVisible(false, h);
   return build(data, { ym: job.ym || lastFullMonth(), projects: job.projects, sections: job.sections, url: SITE });
 }
 
@@ -71,7 +72,7 @@ module.exports = async (req, res) => {
       const h = { apikey: SB.anon, Authorization: "Bearer " + token };
       const [mem, acc] = await Promise.all([fetch(SB.url + "/rest/v1/members?select=*", { headers: h }).then((r) => r.json()), fetch(SB.url + "/rest/v1/access?select=*", { headers: h }).then((r) => r.json())]);
       R = auto.recipients(which, mem, acc);
-      built = build(await getData(false), { ym: per.ym, to: per.to || undefined, projects: ["*"], url: SITE });
+      built = build(await getVisible(false, h), { ym: per.ym, to: per.to || undefined, projects: ["*"], url: SITE });
     } catch (e) { return send(res, 500, { error: "build", message: "Could not build the report: " + String(e.message || e).slice(0, 200) }); }
     if (body.mode !== "test") return send(res, 200, { name: job.name, day: job.day, subject: built.subject, html: built.html, period: built.period, to: R.to, cc: R.cc, bcc: R.bcc });
     const key = process.env.RESEND_API_KEY;
@@ -86,7 +87,7 @@ module.exports = async (req, res) => {
   }
 
   let out;
-  if (body.action !== "send") try { out = await buildFor(job); } catch (e) {
+  if (body.action !== "send") try { out = await buildFor(job, { apikey: SB.anon, Authorization: "Bearer " + token }); } catch (e) {
     console.error(e);
     return send(res, 500, { error: "build", message: "Could not build the report: " + String(e.message || e).slice(0, 200) });
   }
@@ -110,7 +111,7 @@ module.exports = async (req, res) => {
     if (!key) return send(res, 500, { error: "config", message: "RESEND_API_KEY is not set in Vercel." });
     const real = clean({ id: saved.id, name: saved.name, projects: saved.projects, sections: saved.sections, ym: job.ym });
     let built;
-    try { built = await buildFor(real); } catch (e) { return send(res, 500, { error: "build", message: "Could not build the report: " + String(e.message || e).slice(0, 200) }); }
+    try { built = await buildFor(real, { apikey: SB.anon, Authorization: "Bearer " + token }); } catch (e) { return send(res, 500, { error: "build", message: "Could not build the report: " + String(e.message || e).slice(0, 200) }); }
     // the same email for the same month cannot go out twice within 10 minutes, whoever clicks
     try {
       const since = new Date(Date.now() - 6e5).toISOString();

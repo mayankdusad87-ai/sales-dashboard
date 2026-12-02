@@ -5,6 +5,7 @@ const { JWT } = require("google-auth-library");
 const XLSX = require("xlsx");
 const { cleanAll, TABS } = require("../lib/clean");
 const { scope } = require("../lib/scope");
+const { hideProjects, hideInRights } = require("../lib/hide");
 
 // Sign-in (Supabase). The URL and anon key are public by design; they can be overridden in Vercel.
 const SB_URL = process.env.SUPABASE_URL || "https://iqazttfvyaihzktfvuzq.supabase.co";
@@ -62,6 +63,24 @@ async function getData(fresh) {
     await cache.pending;
   }
   return cache.body;
+}
+
+// projects an admin has hidden (Admin → Projects). h = Supabase headers: the caller's token, or the server key for the
+// automatic emails. If the table is missing (supabase/hidden-projects.sql not run yet) nothing is hidden.
+async function hiddenProjects(h) {
+  try {
+    const r = await fetch(SB_URL + "/rest/v1/hidden_projects?select=project", { headers: h });
+    return r.ok ? (await r.json()).map((x) => x.project).filter(Boolean).sort() : [];
+  } catch (e) { console.error("hidden_projects", String(e && e.message || e)); return []; }
+}
+// the dataset without hidden projects; the trimmed copy is kept until the data or the hidden list changes
+let vis = { key: "", body: null };
+const HIDDEN_OF = new WeakMap();   // trimmed dataset -> the hidden list it was trimmed with
+async function getVisible(fresh, h) {
+  const [data, hidden] = await Promise.all([getData(fresh), hiddenProjects(h)]);
+  const key = cache.at + "|" + hidden.join("\u0001");
+  if (vis.key !== key) { vis = { key: key, body: hideProjects(data, hidden) }; HIDDEN_OF.set(vis.body, hidden); }
+  return vis.body;
 }
 
 function client() {
@@ -160,9 +179,11 @@ module.exports = async (req, res) => {
   try {
     const fresh = req.query && req.query.fresh === "1";
     const logged = logOpen(token, String(req.headers["user-agent"] || ""));
-    await getData(fresh);
+    const data = await getVisible(fresh, { apikey: SB_ANON, Authorization: "Bearer " + token });
     await logged;
-    return send(res, 200, scope(cache.body, me));
+    const out = scope(data, me);
+    out.me = hideInRights(out.me, HIDDEN_OF.get(data));
+    return send(res, 200, out);
   } catch (e) {
     console.error(e);
     res.statusCode = 500;
@@ -173,6 +194,7 @@ module.exports = async (req, res) => {
 
 // shared with api/email.js
 module.exports.getData = getData;
+module.exports.getVisible = getVisible;
 module.exports.whoIs = whoIs;
 module.exports.tooMany = tooMany;
 module.exports.ipOf = ipOf;

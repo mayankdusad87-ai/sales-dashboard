@@ -4,7 +4,7 @@
 //   CRON_SECRET               - any long random text; Vercel sends it with each cron call, so nobody else can trigger this
 //   SUPABASE_SERVICE_ROLE_KEY - lets the server read people and rights and write the send history without a user signed in
 // The same email for the same period is never sent twice (send history + the email service's idempotency key).
-const { getData, SB } = require("./data");
+const { getVisible, SB } = require("./data");
 const { build } = require("../lib/report");
 const auto = require("../lib/auto");
 
@@ -31,7 +31,7 @@ module.exports = async (req, res) => {
   const log = (row) => fetch(SB.url + "/rest/v1/email_sends", { method: "POST", headers: Object.assign({ Prefer: "return=minimal" }, h), body: JSON.stringify(row) }).catch((e) => console.error("email_sends", e));
 
   let members, access, data;
-  try { [members, access] = await Promise.all([get("members?select=*"), get("access?select=*")]); data = await getData(false); }
+  try { [members, access] = await Promise.all([get("members?select=*"), get("access?select=*")]); data = await getVisible(false, h); }
   catch (e) { console.error(e); return send(res, 502, { error: "load", message: String(e.message || e).slice(0, 200) }); }
 
   const out = [];
